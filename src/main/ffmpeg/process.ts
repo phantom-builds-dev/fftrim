@@ -6,8 +6,8 @@ import { ffmpegPath } from './paths'
 export type ProgressCb = (fraction: number) => void
 
 /**
- * A non-zero exit from ffmpeg or ffprobe. The stderr behind it goes to the log
- * file only; see userMessage for what the UI is given.
+ * ffmpeg or ffprobe stopped with an exit code that is not zero. Its stderr goes
+ * only to the log file. See userMessage for the text that the window shows.
  */
 export class FfmpegError extends Error {
     constructor(
@@ -20,7 +20,10 @@ export class FfmpegError extends Error {
     }
 }
 
-/** Kept apart from a plain failure so a caller can back off rather than retry. */
+/**
+ * ffmpeg or ffprobe took too long and was stopped. This error is separate from
+ * other failures, so a caller can stop and not try again.
+ */
 export class TimeoutError extends Error {
     constructor(readonly bin: string) {
         super(`${bin} timed out`)
@@ -29,9 +32,9 @@ export class TimeoutError extends Error {
 }
 
 /**
- * An export the user stopped. Carried on the rejection rather than read from the
- * cancelled flag afterwards: the flag belongs to one export and says nothing
- * about which failure is being looked at, and a stale one silences a real error.
+ * The user stopped the export. The error itself says this, so a caller does not
+ * read the cancelled flag. The flag cannot tell which failure is which, and a
+ * flag from an earlier export could hide a real error.
  */
 export class CancelledError extends Error {
     constructor() {
@@ -41,9 +44,9 @@ export class CancelledError extends Error {
 }
 
 /**
- * Every child a cancel is allowed to kill. The export's own encodes are here,
- * and so are the sample encodes behind an estimate: without them a cancel during
- * the measuring phase would kill nothing and appear to hang.
+ * The processes that a cancel stops: the export encodes and the sample encodes
+ * of an estimate. A cancel while a sample encodes must also stop the sample, or
+ * the export seems to hang.
  */
 const children = new Set<ChildProcess>()
 let cancelled = false
@@ -66,10 +69,10 @@ const STDERR_CAP = 8192
 const PROBE_TIMEOUT_MS = 30_000
 
 /**
- * Runs ffmpeg, reporting progress as a fraction of durationSec.
+ * Runs ffmpeg and reports the progress as a fraction of durationSec.
  *
- * `cwd` is where any file the encoder names for itself lands, which matters for
- * the two-pass stats, see twoPassEncode. Everything the app names is absolute.
+ * `cwd` is the folder for files with relative names, such as the two-pass stats
+ * files (see twoPassEncode). All other paths that the app gives are absolute.
  */
 export function runFfmpeg(
     args: string[],
@@ -132,11 +135,11 @@ export function runFfmpeg(
 interface RunOptions {
     timeoutMs?: number
     /**
-     * Whether a cancel may kill this run. Set for the sample encodes an estimate
-     * runs; left off for a probe, which belongs to loading a file rather than to
-     * the export being cancelled. The cancelled flag itself is not consulted: it
-     * stays raised until the next export resets it, and a run started after a
-     * cancel is a new request rather than part of the abandoned one.
+     * true when a cancel can stop this run. It is set for the sample encodes of
+     * an estimate. It is not set for a probe, because a probe belongs to opening
+     * a file, not to the export. The run does not read the cancelled flag. The
+     * flag stays set until the next export starts, and a run that starts after
+     * a cancel is a new request.
      */
     cancellable?: boolean
 }

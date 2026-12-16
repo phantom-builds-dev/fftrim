@@ -5,7 +5,8 @@ import {
     ArrowCounterClockwiseIcon as ArrowCounterClockwise,
     ArrowClockwiseIcon as ArrowClockwise,
     CaretDownIcon as CaretDown,
-    CaretUpIcon as CaretUp
+    CaretUpIcon as CaretUp,
+    CropIcon as Crop
 } from '@phosphor-icons/react'
 import Timeline from './Timeline'
 import { MIN_TRIM } from '../hooks/useTrim'
@@ -20,12 +21,21 @@ interface Props {
     playing: boolean
     collapsed: boolean
     canCollapse: boolean
+    cropping: boolean
+    cropped: boolean
+    canCrop: boolean
     onChangeStart: (t: number) => void
     onChangeEnd: (t: number) => void
     onSeek: (t: number) => void
     onSkip: (delta: number) => void
     onTogglePlay: () => void
     onToggleCollapsed: () => void
+    onToggleCrop: () => void
+}
+
+function cropTitle(canCrop: boolean, cropping: boolean): string {
+    if (!canCrop) return 'Cropping needs the video preview'
+    return cropping ? 'Finish crop (C)' : 'Crop (C)'
 }
 
 export default function Transport({
@@ -36,12 +46,16 @@ export default function Transport({
     playing,
     collapsed,
     canCollapse,
+    cropping,
+    cropped,
+    canCrop,
     onChangeStart,
     onChangeEnd,
     onSeek,
     onSkip,
     onTogglePlay,
-    onToggleCollapsed
+    onToggleCollapsed,
+    onToggleCrop
 }: Props): JSX.Element {
     return (
         <div className="transport">
@@ -87,6 +101,16 @@ export default function Transport({
                 <span className="tr-cur">{formatTime(currentTime)}</span>
                 <span className="tr-total"> / {formatTime(duration)}</span>
             </div>
+
+            <button
+                className={`crop-btn${cropping ? ' on' : cropped ? ' applied' : ''}`}
+                onClick={onToggleCrop}
+                disabled={!canCrop}
+                aria-pressed={cropping}
+                title={cropTitle(canCrop, cropping)}
+            >
+                <Crop size={17} weight="bold" />
+            </button>
 
             <button
                 className="collapse-btn"

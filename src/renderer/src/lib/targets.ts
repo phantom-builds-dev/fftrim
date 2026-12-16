@@ -9,7 +9,7 @@ export interface Preset {
 }
 
 export const PRESETS: Preset[] = [
-    { key: '10', label: '10 MB', bytes: 10 * MB },
+    { key: '20', label: '20 MB', bytes: 20 * MB },
     { key: '50', label: '50 MB', bytes: 50 * MB },
     { key: '100', label: '100 MB', bytes: 100 * MB },
     { key: '500', label: '500 MB', bytes: 500 * MB }

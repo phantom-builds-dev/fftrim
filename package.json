@@ -1,6 +1,6 @@
 {
     "name": "fftrim",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "description": "Video trimming and compression",
     "main": "./out/main/index.js",
     "private": true,

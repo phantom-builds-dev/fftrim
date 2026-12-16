@@ -52,8 +52,8 @@ describe('settings store', () => {
     it('merges a patch rather than replacing the whole set', () => {
         loadSettings()
         patchSettings({ codec: 'h265' })
-        patchSettings({ targetMode: '10' })
-        expect(getSettings()).toEqual({ ...DEFAULT_SETTINGS, codec: 'h265', targetMode: '10' })
+        patchSettings({ targetMode: '50' })
+        expect(getSettings()).toEqual({ ...DEFAULT_SETTINGS, codec: 'h265', targetMode: '50' })
     })
 
     it('drops an invalid patch instead of storing it', () => {

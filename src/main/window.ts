@@ -37,8 +37,8 @@ export function getMainWindow(): BrowserWindow | null {
 }
 
 /**
- * Mirrors export progress onto the taskbar button, where it is visible while the
- * window is in the background. A fraction of -1 clears it.
+ * Shows the export progress on the taskbar button, so it is visible when the
+ * window is in the background. A fraction of -1 removes it.
  */
 export function setTaskbarProgress(fraction: number): void {
     const win = mainWindow
@@ -56,9 +56,10 @@ export function flashForAttention(): void {
 }
 
 /**
- * Closing during an export kills it and throws the partial file away, which on a
- * long encode is a lot to lose to a stray click. Synchronous because a close can
- * only be stopped from within the handler.
+ * Closing the window during an export stops the export and deletes the partial
+ * file. On a long export that is a lot of work to lose, so the user must
+ * confirm. The dialog is synchronous, because a close can be stopped only
+ * inside its handler.
  */
 function confirmDiscardExport(win: BrowserWindow): boolean {
     const choice = dialog.showMessageBoxSync(win, {
@@ -73,8 +74,8 @@ function confirmDiscardExport(win: BrowserWindow): boolean {
 }
 
 /**
- * Builds the single application window. The icon is set explicitly for the dev
- * run, which would otherwise show Electron's own; a packaged build takes it from
+ * Makes the application window. The icon is set here for a development run,
+ * which otherwise shows the Electron icon. An installed app gets its icon from
  * the executable.
  */
 export function createWindow(): BrowserWindow {

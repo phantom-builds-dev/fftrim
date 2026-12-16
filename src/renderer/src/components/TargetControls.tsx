@@ -15,9 +15,9 @@ interface Props {
 }
 
 /**
- * Whole megabytes only. Going past the last digit clamps the value at 9999
- * instead of ignoring the later digits.
- * Values lower than the minimum are allowed, since the UI tells the user.
+ * Keeps only whole megabytes. Typing more digits than the field holds sets the
+ * value to the maximum. A value below the minimum is kept, because a warning
+ * below the field tells the user.
  */
 function normalizeMB(value: string): string {
     const digits = value.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
@@ -26,7 +26,8 @@ function normalizeMB(value: string): string {
 }
 
 /**
- * A target too small to encode is handled here
+ * The target size row. When the target is too small for the clip length, it
+ * shows the minimum and a button that sets the target to it.
  */
 export default function TargetControls({
     mode,

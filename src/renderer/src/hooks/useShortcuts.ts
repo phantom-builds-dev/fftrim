@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react'
+import { CROP_STEP } from '@shared/limits'
 import { SKIP_SECONDS } from './usePlayback'
+import { CROP_STEP_FAR } from '../lib/crop'
 
 export interface ShortcutHandlers {
+    cropping: boolean
     onTogglePlay: () => void
     onSkip: (delta: number) => void
     onStepFrame: (frames: number) => void
@@ -9,11 +12,13 @@ export interface ShortcutHandlers {
     onSetEnd: () => void
     onExport: () => void
     onToggleControls: () => void
+    onToggleCrop: () => void
+    onNudgeCrop: (dx: number, dy: number) => void
 }
 
 const TEXT_ENTRY = /^(INPUT|TEXTAREA|SELECT)$/
 
-const REPEATABLE = new Set(['ArrowLeft', 'ArrowRight', ',', '.'])
+const REPEATABLE = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ',', '.'])
 
 function isTyping(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false
@@ -21,8 +26,10 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Global editing shortcuts, live whenever a file is loaded and the user is not
- * typing into a field.
+ * The keyboard shortcuts. They work when a file is open and no input has focus.
+ *
+ * In crop mode the arrow keys move a crop edge instead of the playhead, and
+ * Enter finishes the crop instead of starting an export.
  */
 export function useShortcuts(enabled: boolean, handlers: ShortcutHandlers): void {
     const ref = useRef(handlers)
@@ -39,15 +46,26 @@ export function useShortcuts(enabled: boolean, handlers: ShortcutHandlers): void
             if (e.repeat && !REPEATABLE.has(e.key)) return
 
             const h = ref.current
+            const step = e.shiftKey ? CROP_STEP_FAR : CROP_STEP
             switch (e.key.toLowerCase()) {
                 case ' ':
                     h.onTogglePlay()
                     break
                 case 'arrowleft':
-                    h.onSkip(-SKIP_SECONDS)
+                    if (h.cropping) h.onNudgeCrop(-step, 0)
+                    else h.onSkip(-SKIP_SECONDS)
                     break
                 case 'arrowright':
-                    h.onSkip(SKIP_SECONDS)
+                    if (h.cropping) h.onNudgeCrop(step, 0)
+                    else h.onSkip(SKIP_SECONDS)
+                    break
+                case 'arrowup':
+                    if (!h.cropping) return
+                    h.onNudgeCrop(0, -step)
+                    break
+                case 'arrowdown':
+                    if (!h.cropping) return
+                    h.onNudgeCrop(0, step)
                     break
                 case ',':
                     h.onStepFrame(-1)
@@ -64,8 +82,12 @@ export function useShortcuts(enabled: boolean, handlers: ShortcutHandlers): void
                 case 'f':
                     h.onToggleControls()
                     break
+                case 'c':
+                    h.onToggleCrop()
+                    break
                 case 'enter':
-                    h.onExport()
+                    if (h.cropping) h.onToggleCrop()
+                    else h.onExport()
                     break
                 default:
                     return

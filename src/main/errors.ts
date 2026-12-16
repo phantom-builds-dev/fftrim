@@ -1,10 +1,10 @@
 import { FfmpegError, TimeoutError } from './ffmpeg'
 
 /**
- * Encoder failures with a cause worth naming. Everything else is a code and a
- * pointer to the log, since ffmpeg's own account of itself is thousands of lines
- * of encoder chatter. Matched against the tail of stderr, which is where ffmpeg
- * puts the line that actually stopped it.
+ * ffmpeg errors that get their own message. For other errors, the user gets the
+ * exit code and a pointer to the log, because ffmpeg writes thousands of lines
+ * of output. The patterns are compared with the end of stderr, because ffmpeg
+ * writes the error that stopped it last.
  */
 const KNOWN: Array<[RegExp, string]> = [
     [/no space left|enospc/i, 'The disk ran out of space part way through.'],
@@ -27,7 +27,7 @@ function errorCode(err: unknown): string | undefined {
 }
 
 /**
- * Turns anything thrown in main into a line the UI can show.
+ * Changes an error from the main process into one line of text for the window.
  */
 export function userMessage(err: unknown): string {
     if (err instanceof TimeoutError) {
@@ -40,7 +40,7 @@ export function userMessage(err: unknown): string {
             `${err.bin} error ${err.code}. Open the log for the full output and send it on.`
         )
     }
-    // Every binary is spawned by absolute path, so this is a missing one.
+    // The app starts ffmpeg and ffprobe from absolute paths, so this means one is missing.
     if (errorCode(err) === 'ENOENT') {
         return 'The bundled ffmpeg could not be started. The installation may be damaged.'
     }

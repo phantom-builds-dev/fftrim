@@ -31,8 +31,8 @@ export default function Timeline({
     const [trackWidth, setTrackWidth] = useState(0)
 
     /**
-     * The track is measured so everything on it can be placed in pixels instead
-     * of a percentage.
+     * The width of the track is measured, so the items on it can be placed in
+     * pixels and not in percent.
      */
     useLayoutEffect(() => {
         const el = trackRef.current

@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import Titlebar from './components/Titlebar'
 import Topbar from './components/Topbar'
 import DropZone from './components/DropZone'
@@ -8,10 +8,15 @@ import Transport from './components/Transport'
 import TrimControls from './components/TrimControls'
 import TargetControls from './components/TargetControls'
 import EncodeControls from './components/EncodeControls'
+import GameAudioControls from './components/GameAudioControls'
+import MicControls from './components/MicControls'
 import EstimateRow from './components/EstimateRow'
 import ControlsPanel from './components/ControlsPanel'
 import { useMediaFile } from './hooks/useMediaFile'
 import { useTrim } from './hooks/useTrim'
+import { useCrop } from './hooks/useCrop'
+import { useMic } from './hooks/useMic'
+import { useClipState } from './hooks/useClipState'
 import { usePlayback } from './hooks/usePlayback'
 import { useTargetSize } from './hooks/useTargetSize'
 import { useSettings } from './hooks/useSettings'
@@ -19,8 +24,8 @@ import { useShortcuts } from './hooks/useShortcuts'
 import { useExport, type ExportStatus } from './hooks/useExport'
 
 /**
- * The controls panel is pinned open for the duration of an export whatever the
- * stored preference says, since the progress is displayed here.
+ * The controls panel stays open during an export, because it shows the
+ * progress. The saved setting applies again when the export ends.
  */
 export default function App(): JSX.Element {
     const { settings, patch } = useSettings()
@@ -32,13 +37,24 @@ export default function App(): JSX.Element {
         end,
         info?.fps ?? 0
     )
-    const [mute, setMute] = useState(false)
+    const [mute, setMute] = useClipState(info, false)
+    const [gameVolume, setGameVolume] = useClipState(info, 100)
+
+    const mic = useMic(info)
+    const hasOutputAudio = (Boolean(info?.hasAudio) || mic.mic?.kind === 'file') && !mute
+
+    const crop = useCrop(info)
+    const canCrop = !previewFailed
+    const { toggleEditing: toggleCrop } = crop
+    const onToggleCrop = useCallback(() => {
+        if (canCrop) toggleCrop()
+    }, [canCrop, toggleCrop])
 
     const { targetBytes, compressing, minBytes, belowMinimum } = useTargetSize(
         settings.targetMode,
         settings.customMB,
         trimDuration,
-        Boolean(info?.hasAudio) && !mute
+        hasOutputAudio
     )
 
     const {
@@ -47,6 +63,8 @@ export default function App(): JSX.Element {
         exporting,
         progress,
         status: exportStatus,
+        saved,
+        checkSaved,
         run,
         cancel
     } = useExport({
@@ -57,7 +75,13 @@ export default function App(): JSX.Element {
         compressing,
         belowMinimum,
         codec: settings.codec,
-        mute
+        mute,
+        crop: crop.crop,
+        cropping: crop.editing,
+        mic: mic.mic,
+        gameVolume,
+        micVolume: settings.micVolume,
+        micDelay: settings.micDelay
     })
 
     const setTarget = useCallback(
@@ -71,13 +95,16 @@ export default function App(): JSX.Element {
     }, [exporting, patch, settings.panelCollapsed])
 
     useShortcuts(Boolean(info), {
+        cropping: crop.editing,
         onTogglePlay: togglePlay,
         onSkip: skip,
         onStepFrame: stepFrame,
         onSetStart: useCallback(() => setStart(currentTime), [setStart, currentTime]),
         onSetEnd: useCallback(() => setEnd(currentTime), [setEnd, currentTime]),
         onExport: run,
-        onToggleControls: toggleCollapsed
+        onToggleControls: toggleCollapsed,
+        onToggleCrop,
+        onNudgeCrop: crop.nudge
     })
 
     const status: ExportStatus | null =
@@ -89,13 +116,19 @@ export default function App(): JSX.Element {
             {info && <Topbar info={info} onOpen={open} />}
 
             <main className="stage">
-                {mediaUrl ? (
+                {mediaUrl && info ? (
                     <Preview
                         src={mediaUrl}
                         muted={mute}
                         videoProps={videoProps}
                         failed={previewFailed}
-                        codec={info?.videoCodec ?? ''}
+                        info={info}
+                        crop={crop}
+                        gameVolume={gameVolume}
+                        micUrl={mic.previewUrl}
+                        micOn={mic.mic !== null && !mute}
+                        micVolume={settings.micVolume}
+                        micDelay={settings.micDelay}
                         onTogglePlay={togglePlay}
                         onError={onPreviewError}
                     />
@@ -114,12 +147,16 @@ export default function App(): JSX.Element {
                         playing={playing}
                         collapsed={collapsed}
                         canCollapse={!exporting}
+                        cropping={crop.editing}
+                        cropped={crop.crop !== null}
+                        canCrop={canCrop}
                         onChangeStart={setStart}
                         onChangeEnd={setEnd}
                         onSeek={seek}
                         onSkip={skip}
                         onTogglePlay={togglePlay}
                         onToggleCollapsed={toggleCollapsed}
+                        onToggleCrop={onToggleCrop}
                     />
 
                     <ControlsPanel collapsed={collapsed}>
@@ -149,15 +186,36 @@ export default function App(): JSX.Element {
                             onChangeMute={setMute}
                         />
 
+                        {info.hasAudio && (
+                            <GameAudioControls
+                                hasMic={mic.source !== null}
+                                muted={mute}
+                                volume={gameVolume}
+                                onChangeVolume={setGameVolume}
+                            />
+                        )}
+
+                        <MicControls
+                            mic={mic}
+                            muted={mute}
+                            volume={settings.micVolume}
+                            onChangeVolume={(micVolume) => patch({ micVolume })}
+                            delay={settings.micDelay}
+                            onChangeDelay={(micDelay) => patch({ micDelay })}
+                        />
+
                         <div className="divider" />
 
                         <EstimateRow
-                            info={info}
+                            frameHeight={crop.crop?.height ?? info.height}
+                            frameFps={info.fps}
                             plan={plan}
                             compressing={compressing}
                             belowMinimum={belowMinimum}
                             codec={settings.codec}
                             status={status}
+                            saved={saved}
+                            onCheckSaved={checkSaved}
                             estimating={estimating}
                             exporting={exporting}
                             progress={progress}

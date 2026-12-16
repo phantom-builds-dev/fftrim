@@ -1,20 +1,30 @@
 import { rmSync, existsSync, statSync } from 'fs'
 import { rm } from 'fs/promises'
 import { tmpdir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, join } from 'path'
 import { randomBytes } from 'crypto'
 import type { MediaInfo, ExportOptions, ExportPlan } from '@shared/types'
 import { log } from '../log'
+import { sameFile } from '../media/sameFile'
 import { nullSink } from './paths'
-import { resolvePlan, validateSpan } from './plan'
+import {
+    resolvePlan,
+    validateCrop,
+    validateMic,
+    validateMicDelay,
+    validateSpan,
+    validateVolume
+} from './plan'
 import { runFfmpeg, resetCancel, type ProgressCb } from './process'
+import { cropFilter } from './quality'
+import { audioArgs } from './audio'
 
 const PASS1_WEIGHT = 0.3
 
 /**
- * A killed encoder does not release its output file the moment the signal is
- * sent, and Windows refuses to unlink a file that is still open. These retries
- * are what stand between a cancel and a truncated mp4 left in the user's folder.
+ * A stopped encoder does not close its output file immediately, and Windows
+ * cannot delete a file that is open. The delete is tried again, so a cancelled
+ * export does not leave a partial mp4 in the user's folder.
  */
 const DISCARD_ATTEMPTS = 5
 const DISCARD_WAIT_MS = 100
@@ -26,7 +36,10 @@ export function isExporting(): boolean {
     return running
 }
 
-/** Blocks the calling thread; only used on the quit path, which cannot await. */
+/**
+ * Stops the thread while it waits. Used only when the app quits, because that
+ * code cannot wait for a promise.
+ */
 function sleepSync(ms: number): void {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
@@ -51,10 +64,9 @@ export function discardInFlightOutput(): void {
 }
 
 /**
- * Both ends of the export, checked before anything is spawned. The source was
- * probed when it was loaded, which may have been a long time and a removed drive
- * ago, and the folder was chosen in a dialog rather than written to. Without
- * this both arrive as a bare encoder exit code.
+ * Checks the source, the microphone file and the output folder before ffmpeg
+ * starts. Each of them can be gone since the user chose it, for example on a
+ * removed drive. Without this check, the user sees only an encoder exit code.
  */
 function checkPaths(opts: ExportOptions): void {
     let source: boolean
@@ -66,17 +78,23 @@ function checkPaths(opts: ExportOptions): void {
     if (!source) {
         throw new Error('The source video is no longer there. It may have been moved or deleted.')
     }
+    if (opts.mic?.kind === 'file' && !existsSync(opts.mic.path)) {
+        throw new Error(
+            'The microphone file is no longer there. It may have been moved or deleted.'
+        )
+    }
     if (!existsSync(dirname(opts.output))) {
         throw new Error('The folder you chose no longer exists. Pick another place to save.')
     }
 }
 
 /**
- * Runs an export to completion, one at a time, removing a partial output if it
- * fails. The plan is resolved here rather than taken from the renderer.
+ * Runs one export at a time. If the export fails, the partial output is
+ * deleted. The plan is made here, not taken from the window.
  *
- * The guards run before the output is claimed: past that point a failure deletes
- * the output, and a rejected export must not delete a file it never wrote.
+ * The checks run before the export takes the output path. A failure after that
+ * point deletes the output, and a rejected export must not delete a file that
+ * it did not write.
  */
 export async function runExport(
     opts: ExportOptions,
@@ -84,10 +102,18 @@ export async function runExport(
     onProgress: ProgressCb
 ): Promise<void> {
     if (running) throw new Error('An export is already in progress.')
-    if (resolve(opts.input) === resolve(opts.output)) {
+    if (sameFile(opts.input, opts.output)) {
         throw new Error('The output file must be different from the source file.')
     }
+    if (opts.mic?.kind === 'file' && sameFile(opts.mic.path, opts.output)) {
+        throw new Error('The output file must be different from the microphone file.')
+    }
     validateSpan(info, opts.start, opts.end, opts.targetBytes ?? 0)
+    validateCrop(info, opts.crop)
+    validateMic(info, opts.mic)
+    validateVolume(opts.gameVolume)
+    validateVolume(opts.micVolume)
+    validateMicDelay(opts.micDelay)
     checkPaths(opts)
 
     running = true
@@ -100,7 +126,9 @@ export async function runExport(
             opts.end,
             opts.targetBytes ?? 0,
             opts.codec ?? 'h264',
-            opts.mute ?? false
+            opts.mute ?? false,
+            opts.crop ?? null,
+            opts.mic ?? null
         )
         if (plan.mode === 'trim') await preciseCut(opts, info, plan, onProgress)
         else await twoPassEncode(opts, plan, info, onProgress)
@@ -115,24 +143,19 @@ export async function runExport(
 }
 
 /**
- * Audio is re-encoded even where the source track could have been copied: a copy
- * cannot cut on an exact frame boundary, leaving up to half a second of earlier
- * audio at the head of the file for the player to discard.
- */
-function preciseAudioArgs(opts: ExportOptions, info: MediaInfo, plan: ExportPlan): string[] {
-    if (opts.mute || !info.hasAudio) return ['-an']
-    return ['-c:a', 'aac', '-b:a', `${plan.audioBitrateK}k`]
-}
-
-/**
- * Quality-targeted cut. Every frame is re-encoded, which is what puts the in
- * point exactly where it was asked for: a stream copy can only start on a
- * keyframe, dragging the cut back by up to a GOP.
+ * An export at a fixed quality. Every frame is encoded again, so the clip starts
+ * on the exact frame the user chose. A copy of the video stream can start only
+ * on a keyframe, which can be some seconds earlier.
  *
- * `-maxrate` and `-bufsize` appear when a size target is in play, see vbvFor.
+ * `-maxrate` and `-bufsize` are added when the user set a target size. See
+ * vbvFor.
  *
- * The frame rate is left alone. There is no stats file to keep in step here, so
- * a variable frame rate source keeps its own timing.
+ * The frame rate does not change. This mode has no stats file that needs a
+ * constant frame rate, so a variable frame rate source keeps its timing.
+ *
+ * The audio is also encoded again. A copied audio track cannot start on an
+ * exact frame, so the file would start with up to half a second of earlier
+ * audio for the player to skip.
  */
 async function preciseCut(
     opts: ExportOptions,
@@ -146,6 +169,8 @@ async function preciseCut(
     const cap = plan.maxrateK
         ? ['-maxrate', `${plan.maxrateK}k`, '-bufsize', `${plan.bufsizeK}k`]
         : []
+    const vf = opts.crop ? ['-vf', cropFilter(opts.crop)] : []
+    const audio = audioArgs(opts, info, plan.audioBitrateK ?? 0)
 
     // prettier-ignore
     await runFfmpeg(
@@ -153,14 +178,16 @@ async function preciseCut(
             '-y',
             '-ss', String(opts.start),
             '-i', opts.input,
+            ...audio.inputs,
             '-t', String(durationSec),
             '-c:v', vcodec,
             '-crf', String(plan.crf),
             '-g', String(plan.gop),
             '-pix_fmt', 'yuv420p',
+            ...vf,
             ...cap,
             ...(codec === 'h265' ? ['-tag:v', 'hvc1'] : []),
-            ...preciseAudioArgs(opts, info, plan),
+            ...audio.output,
             '-movflags', '+faststart',
             opts.output
         ],
@@ -170,19 +197,21 @@ async function preciseCut(
 }
 
 /**
- * Bitrate-targeted encode in two passes.
+ * An export at a fixed bitrate, in two passes.
  *
- * `-fps_mode cfr` is required on both passes: they must produce the same frame
- * count or x264's second pass runs off the end of the stats file and crashes.
- * Left to itself ffmpeg picks VFR for pass 1 (the null muxer allows it) and CFR
- * for pass 2 (mp4 does not), which differs by a duplicated frame on any source
- * that is not perfectly constant frame rate.
+ * Both passes use `-fps_mode cfr`. The two passes must have the same number of
+ * frames, or the second x264 pass reads past the end of the stats file and
+ * crashes. Without this option, ffmpeg uses a variable frame rate in the first
+ * pass and a constant frame rate in the second. On most sources, the frame
+ * counts are then different by one frame.
  *
- * The stats files are named relative to a working directory. x265 takes its
- * whole option set as one colon-separated string, so an absolute Windows path
- * ends at the drive letter's colon: `stats=C:\...` is read as `stats=C`, and the
- * stats and cutree files, hundreds of megabytes on a long clip, land in
- * whatever directory the app was launched from.
+ * The stats files have names relative to a working folder. x265 reads all its
+ * options as one text with colons between them, so the colon after a Windows
+ * drive letter ends an absolute path: `stats=C:\...` becomes `stats=C`.
+ *
+ * The crop comes before the scale in the filter chain, because the crop is in
+ * source pixels. A lower frame rate comes between them, so the scale works on
+ * fewer frames.
  */
 async function twoPassEncode(
     opts: ExportOptions,
@@ -196,7 +225,12 @@ async function twoPassEncode(
     const workDir = tmpdir()
     const passLog = `fftrim-${randomBytes(6).toString('hex')}`
     const statsFile = `${passLog}.log`
-    const vf = plan.scaleHeight ? ['-vf', `scale=-2:${plan.scaleHeight}`] : []
+    const filters = [
+        ...(opts.crop ? [cropFilter(opts.crop)] : []),
+        ...(plan.outputFps ? [`fps=${plan.outputFps}`] : []),
+        ...(plan.scaleHeight ? [`scale=-2:${plan.scaleHeight}`] : [])
+    ]
+    const vf = filters.length > 0 ? ['-vf', filters.join(',')] : []
     const vbr = `${plan.videoBitrateK}k`
 
     const passArgs = (n: 1 | 2): string[] =>
@@ -205,10 +239,11 @@ async function twoPassEncode(
             : ['-passlogfile', passLog, '-pass', String(n)]
 
     // prettier-ignore
-    const common = (n: 1 | 2): string[] => [
+    const common = (n: 1 | 2, extraInputs: string[] = []): string[] => [
         '-y',
         '-ss', String(opts.start),
         '-i', opts.input,
+        ...extraInputs,
         '-t', String(durationSec),
         '-c:v', vcodec,
         '-b:v', vbr,
@@ -221,9 +256,14 @@ async function twoPassEncode(
 
     const pass1 = [...common(1), '-an', '-f', 'null', nullSink]
 
-    const audioArgs =
-        opts.mute || !info.hasAudio ? ['-an'] : ['-c:a', 'aac', '-b:a', `${plan.audioBitrateK}k`]
-    const pass2 = [...common(2), ...audioArgs, '-movflags', '+faststart', opts.output]
+    const audio = audioArgs(opts, info, plan.audioBitrateK ?? 0)
+    const pass2 = [
+        ...common(2, audio.inputs),
+        ...audio.output,
+        '-movflags',
+        '+faststart',
+        opts.output
+    ]
 
     try {
         await runFfmpeg(pass1, durationSec, (f) => onProgress(f * PASS1_WEIGHT), workDir)

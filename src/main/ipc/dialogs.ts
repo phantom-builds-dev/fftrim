@@ -1,17 +1,20 @@
 import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
 import { existsSync } from 'fs'
-import { join, basename, dirname, extname, resolve } from 'path'
+import { join, basename, dirname, extname } from 'path'
 import type { SaveArgs } from '@shared/types'
 import { CH } from '@shared/channels'
 import { VIDEO_EXTENSIONS } from '@shared/media'
 import { getMainWindow } from '../window'
-import { allowWrite } from '../media/access'
+import { allowRead, allowWrite, isReadAllowed } from '../media/access'
 import { acceptSource, lastSourceDir } from '../media/open'
+import { MIC_EXTENSION } from '../media/mic'
+import { sameFile } from '../media/sameFile'
+import { hasAudioStream } from '../ffmpeg'
 import { getSettings, patchSettings } from '../settings'
 
 /**
- * The last directory exported to wins, falling back to the source's own when
- * there is none or it has gone away (a removed drive, say).
+ * The save dialog opens in the last export folder. If there is no such folder,
+ * or it no longer exists, the dialog opens in the folder of the source.
  */
 function outputDirFor(input: string): string {
     const remembered = getSettings().outputDir
@@ -19,16 +22,16 @@ function outputDirFor(input: string): string {
 }
 
 /**
- * The next file opened in a sitting is usually a sibling of the last one, so the
- * dialog starts where the previous source came from. A folder that has gone away
- * is dropped, leaving the dialog wherever the OS puts it.
+ * The open dialog starts in the folder of the last source, because the next
+ * clip is usually in the same folder. If that folder no longer exists, Windows
+ * chooses the folder.
  */
 function lastInputDir(): string | undefined {
     const remembered = lastSourceDir()
     return remembered && existsSync(remembered) ? remembered : undefined
 }
 
-/** Both modes re-encode, so the output is an mp4 whatever the source was. */
+/** Both export modes encode the video again, so the output is always an mp4. */
 function suggestOutputPath(input: string, mode: 'trim' | 'compress'): string {
     const base = basename(input, extname(input))
     const suffix = mode === 'trim' ? 'trimmed' : 'compressed'
@@ -70,6 +73,28 @@ export function registerDialogIpc(): void {
         return res.filePaths[0]
     })
 
+    /**
+     * Lets the user pick an AMD Adrenalin microphone file that was not found
+     * automatically. Files without audio are rejected.
+     */
+    ipcMain.handle(CH.dialogOpenMic, async (_e, videoPath: string) => {
+        if (!isReadAllowed(videoPath)) throw new Error('This file has not been opened by the user.')
+        const res = await showOpen(getMainWindow(), {
+            title: 'Choose the microphone file',
+            defaultPath: dirname(videoPath),
+            properties: ['openFile'],
+            filters: [{ name: 'AMD microphone audio', extensions: [MIC_EXTENSION] }]
+        })
+
+        if (res.canceled || res.filePaths.length === 0) return null
+        const path = res.filePaths[0]
+        if (!(await hasAudioStream(path))) {
+            throw new Error('That file has no audio FFtrim can read.')
+        }
+        allowRead(path)
+        return path
+    })
+
     ipcMain.handle(CH.dialogSave, async (_e, args: SaveArgs) => {
         const defaultPath = suggestOutputPath(args.input, args.mode)
         const res = await showSave(getMainWindow(), {
@@ -77,7 +102,7 @@ export function registerDialogIpc(): void {
             filters: [{ name: 'MP4 Video', extensions: ['mp4'] }]
         })
         if (res.canceled || !res.filePath) return null
-        if (resolve(res.filePath) === resolve(args.input)) {
+        if (sameFile(res.filePath, args.input)) {
             await showError(
                 getMainWindow(),
                 'Choose a different file',

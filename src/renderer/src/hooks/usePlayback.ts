@@ -37,7 +37,7 @@ function atStart(src: string | null): PlayState {
 }
 
 /**
- * playhead + play/pause, bounded by the trim region.
+ * The playhead, and play and pause. The playhead stays inside the trimmed part.
  */
 export function usePlayback(src: string | null, start: number, end: number, fps: number): Playback {
     const videoRef = useRef<HTMLVideoElement>(null)
@@ -61,7 +61,7 @@ export function usePlayback(src: string | null, start: number, end: number, fps:
     )
 
     /**
-     * Moving a trim handle past the playhead drags the playhead with it.
+     * When a trim handle moves past the playhead, the playhead moves with it.
      */
     useEffect(() => {
         const v = videoRef.current
@@ -82,8 +82,8 @@ export function usePlayback(src: string | null, start: number, end: number, fps:
     )
 
     /**
-     * Frame stepping pauses first, nudging the playhead under
-     * a running video would be undone by the next frame anyway.
+     * A frame step pauses the video first. During playback, the next frame
+     * would move the playhead again.
      */
     const stepFrame = useCallback(
         (frames: number) => {
@@ -139,8 +139,8 @@ export function usePlayback(src: string | null, start: number, end: number, fps:
     }, [stopAtEnd, update])
 
     /**
-     * while the video is running the playhead position is taken
-     * once per displayed frame for a smooth walk through the timeline.
+     * During playback, the playhead position is updated once for each frame on
+     * screen, so the playhead moves smoothly along the timeline.
      */
     useEffect(() => {
         if (!current.playing) return
@@ -174,8 +174,9 @@ export function usePlayback(src: string | null, start: number, end: number, fps:
     const onPlay = useCallback(() => update((s) => ({ ...s, playing: true })), [update])
 
     /**
-     * Pausing drops the eased estimate for the element's exact time, so a trim
-     * point set from a stopped playhead is the frame the user is looking at.
+     * On pause, the playhead uses the exact time of the video, not the smoothed
+     * position. So a trim point set from a paused playhead is the frame on
+     * screen.
      */
     const onPause = useCallback(() => {
         const v = videoRef.current

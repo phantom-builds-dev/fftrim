@@ -11,7 +11,8 @@ export interface TargetSize {
 }
 
 /**
- * The chosen mode is a persisted setting, so this derives from it.
+ * The target size in bytes, calculated from the saved target mode and custom
+ * size, and the smallest target that the trimmed length allows.
  */
 export function useTargetSize(
     mode: TargetMode,

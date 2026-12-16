@@ -6,7 +6,9 @@ const MIME: Record<string, string> = {
     mkv: 'video/x-matroska',
     avi: 'video/x-msvideo',
     wmv: 'video/x-ms-wmv',
-    flv: 'video/x-flv'
+    flv: 'video/x-flv',
+    m4a: 'audio/mp4',
+    png: 'image/png'
 }
 
 export function mimeForPath(path: string): string {

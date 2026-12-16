@@ -11,8 +11,8 @@ export interface MediaFile {
 }
 
 /**
- * the only place a file path enters the renderer. The dialog and
- * drag and drop features go through "load".
+ * The open video file. This is the only place where a file path enters the
+ * window. The open dialog and drag and drop both use "load".
  */
 export function useMediaFile(): MediaFile {
     const [info, setInfo] = useState<MediaInfo | null>(null)
@@ -43,13 +43,14 @@ export function useMediaFile(): MediaFile {
     )
 
     /**
-     * A drop bypasses the open dialog, so main has granted nothing yet.
-     * Probing and the media protocol would both refuse the path until it is accepted.
+     * A dropped file does not go through the open dialog, so it has no read
+     * access yet. The probe and the media protocol refuse the path until the
+     * main process accepts it.
      */
     const loadDropped = useCallback(
         async (path: string) => {
             try {
-                await window.api.acceptDrop(path)
+                if (!(await window.api.acceptDrop(path))) return
             } catch (err) {
                 fail(err)
                 return
@@ -71,10 +72,9 @@ export function useMediaFile(): MediaFile {
     }, [fail, load])
 
     /**
-     * ffmpeg reads far more than the preview element can play: an H.265 mp4 or
-     * anything in an avi or wmv usually probes cleanly and then decodes to
-     * nothing. Trimming and export are unaffected, so this is a note instead of
-     * a failure to load.
+     * ffmpeg reads many more formats than the preview can play. An H.265 mp4,
+     * or an avi or wmv file, usually passes the probe but does not play in the
+     * preview. Trim and export still work, so this is a note and not an error.
      */
     const onPreviewError = useCallback(() => setPreviewFailed(true), [])
 

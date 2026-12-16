@@ -2,10 +2,10 @@ import { rm, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { randomBytes } from 'crypto'
-import type { Codec, MediaInfo } from '@shared/types'
+import type { Codec, CropRect, MediaInfo } from '@shared/types'
 import { log } from '../log'
 import { ffmpegPath } from './paths'
-import { QUALITY_CRF, gopFrames } from './quality'
+import { QUALITY_CRF, cropFilter, gopFrames } from './quality'
 import { isCancelled, run, TimeoutError } from './process'
 
 const CHUNK_SEC = 2
@@ -13,9 +13,10 @@ const CHUNKS = 2
 const SAMPLE_TIMEOUT_MS = 120_000
 
 /**
- * how far the sampled span may move before the measurement is taken again.
- * Complexity varies across a recording but not from one second to the next, so
- * nudging a trim handle costs no further encode.
+ * the length, in seconds, of the parts of the source that share one sample.
+ * How hard a video is to encode changes across a recording, but not from one
+ * second to the next. So a small move of a trim handle does not start a new
+ * sample encode.
  */
 const REGION_SEC = 15
 
@@ -23,11 +24,49 @@ const measured = new Map<string, number>()
 const unmeasurable = new Set<string>()
 const inFlight = new Map<string, Promise<number | null>>()
 
-function cacheKey(info: MediaInfo, codec: Codec, midpoint: number): string {
-    return `${info.path}|${info.sizeBytes}|${codec}|${Math.round(midpoint / REGION_SEC)}`
+/**
+ * the last measurement of each region, with any crop, and the number of
+ * pixels it measured. scaledVideoBitrateK scales it to another crop.
+ */
+const latest = new Map<string, { bitrateK: number; pixels: number }>()
+
+function regionKey(info: MediaInfo, codec: Codec, midpoint: number): string {
+    const region = Math.round(midpoint / REGION_SEC)
+    return `${info.path}|${info.sizeBytes}|${codec}|${region}`
 }
 
-/** evenly spaced points to sample from, kept inside the span. */
+function cacheKey(info: MediaInfo, codec: Codec, midpoint: number, crop: CropRect | null): string {
+    return `${regionKey(info, codec, midpoint)}|${crop ? cropFilter(crop) : ''}`
+}
+
+const pixelsOf = (info: MediaInfo, crop: CropRect | null): number =>
+    crop ? crop.width * crop.height : info.width * info.height
+
+/**
+ * The video bitrate of a fixed-quality export of this span, without a new
+ * sample encode. It is the measurement of this crop if there is one. If not,
+ * it is the last measurement of the same region with another crop, scaled by
+ * the number of pixels. Null when the region has no measurement.
+ *
+ * This keeps the estimate quick while the user changes the crop. The bitrate
+ * does not change exactly with the number of pixels, so the export measures
+ * the final crop again.
+ */
+export function scaledVideoBitrateK(
+    info: MediaInfo,
+    start: number,
+    end: number,
+    codec: Codec,
+    crop: CropRect | null = null
+): number | null {
+    const midpoint = start + Math.max(0.1, end - start) / 2
+    const hit = measured.get(cacheKey(info, codec, midpoint, crop))
+    if (hit !== undefined) return hit
+    const ref = latest.get(regionKey(info, codec, midpoint))
+    return ref ? Math.round((ref.bitrateK * pixelsOf(info, crop)) / ref.pixels) : null
+}
+
+/** the start points of the samples, evenly spaced inside the span. */
 function samplePoints(start: number, end: number): number[] {
     const span = end - start
     const points: number[] = []
@@ -39,15 +78,16 @@ function samplePoints(start: number, end: number): number[] {
 }
 
 /**
- * Encodes one chunk as the real export would and reports its size. The settings
- * must match preciseCut's or the bitrate does not carry over, hence the shared
- * CRF and keyframe interval.
+ * Encodes one part of the source with the export settings and gives its size.
+ * The settings must be the same as in preciseCut, or the measured bitrate is
+ * wrong for the export. So both use the same CRF and keyframe interval.
  */
 async function chunkBytes(
     info: MediaInfo,
     codec: Codec,
     at: number,
-    seconds: number
+    seconds: number,
+    crop: CropRect | null
 ): Promise<number> {
     const out = join(tmpdir(), `fftrim-sample-${randomBytes(6).toString('hex')}.mp4`)
     try {
@@ -64,6 +104,7 @@ async function chunkBytes(
                 '-crf', String(QUALITY_CRF[codec]),
                 '-pix_fmt', 'yuv420p',
                 '-g', String(gopFrames(info.fps)),
+                ...(crop ? ['-vf', cropFilter(crop)] : []),
                 '-an',
                 out
             ],
@@ -76,21 +117,22 @@ async function chunkBytes(
 }
 
 /**
- * The video bitrate a quality encode of this span will land on, found by
- * encoding a little of it. Null when the sample could not be taken, leaving the
- * caller on its guessed figure rather than failing the estimate.
+ * The video bitrate of a fixed-quality export of this span, found by encoding
+ * small parts of it. Null when the sample encode fails. The caller then uses
+ * its guessed bitrate, and the estimate does not fail.
  *
- * A span short enough to encode whole is measured outright, which costs no more
- * and is exact.
+ * A short span is encoded completely. This takes no longer than the samples
+ * and gives the exact bitrate.
  */
 export async function measureVideoBitrateK(
     info: MediaInfo,
     start: number,
     end: number,
-    codec: Codec
+    codec: Codec,
+    crop: CropRect | null = null
 ): Promise<number | null> {
     const span = Math.max(0.1, end - start)
-    const key = cacheKey(info, codec, start + span / 2)
+    const key = cacheKey(info, codec, start + span / 2, crop)
 
     const hit = measured.get(key)
     if (hit !== undefined) return hit
@@ -105,14 +147,18 @@ export async function measureVideoBitrateK(
     const task = (async (): Promise<number | null> => {
         try {
             let bytes = 0
-            for (const at of points) bytes += await chunkBytes(info, codec, at, seconds)
+            for (const at of points) bytes += await chunkBytes(info, codec, at, seconds, crop)
             const bitrateK = Math.round((bytes * 8) / (points.length * seconds) / 1000)
             measured.set(key, bitrateK)
+            latest.set(regionKey(info, codec, start + span / 2), {
+                bitrateK,
+                pixels: pixelsOf(info, crop)
+            })
             return bitrateK
         } catch (err) {
-            // A sample slow enough to time out will be slow again, and every nudge
-            // of a trim handle asks for one: remember that this span is not worth
-            // measuring. Ordinary failures are cheap and left to retry.
+            // A sample that timed out will be slow again, and each move of a trim
+            // handle asks for a new one. So this span is not sampled again. Other
+            // failures are fast, so the next request tries again.
             if (err instanceof TimeoutError) unmeasurable.add(key)
             else if (!isCancelled()) log.warn('could not sample the source for an estimate', err)
             return null

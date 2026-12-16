@@ -1,7 +1,8 @@
 /**
- * Faults outside React's reach (event handlers, timers, rejected promises)
- * which would otherwise reach nothing but the devtools console. The boundary
- * covers rendering, this covers everything else.
+ * Sends errors that React does not catch to the log: errors in event handlers
+ * and timers, and rejected promises. Otherwise they go only to the devtools
+ * console. ErrorBoundary catches errors during rendering, and this catches all
+ * other errors.
  */
 export function reportUncaught(): void {
     window.addEventListener('error', (e) => {

@@ -4,7 +4,13 @@ import { installCrashHandlers } from './log'
 import { registerMediaScheme, registerMediaProtocol } from './media'
 import { registerIpc } from './ipc'
 import { createWindow, installNavigationGuards } from './window'
-import { cancel, discardInFlightOutput } from './ffmpeg'
+import {
+    cancel,
+    discardInFlightOutput,
+    discardMicTrack,
+    discardThumbnail,
+    removeStaleTempFiles
+} from './ffmpeg'
 import { flushSettings, loadSettings } from './settings'
 
 installCrashHandlers()
@@ -28,6 +34,7 @@ if (!app.requestSingleInstanceLock()) {
         app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
 
         loadSettings()
+        void removeStaleTempFiles()
         registerMediaProtocol()
         registerIpc()
         createWindow()
@@ -44,6 +51,8 @@ if (!app.requestSingleInstanceLock()) {
     app.on('before-quit', () => {
         cancel()
         discardInFlightOutput()
+        discardMicTrack()
+        discardThumbnail()
         flushSettings()
     })
 }

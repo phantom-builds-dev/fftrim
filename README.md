@@ -1,65 +1,39 @@
 # FFtrim
 
-FFtrim is a Windows desktop app to trim a video's length and compress it to a target
-file size. Electron + React + TypeScript, built with electron-vite. FFmpeg and
-FFprobe are bundled via `ffmpeg-static` / `@ffprobe-installer/ffprobe`, so no
-separate FFmpeg install is needed.
+FFtrim is a free Windows app intended for sharing game clips after a single click.
+FFtrim can compress (decrease the file size to fit upload limits), trim (adjust the
+start and end time of the clip), crop (adjust the visible area of the video) and
+adjust the microphone* and game audio separately.
+
+*FFtrim is mainly focused on clips recorded with **NVIDIA ShadowPlay** and **AMD Adrenalin**, specifically when the microphone is recorded separately from the game
+audio. Individual audio control might not work correctly outside of this intended use case.
 
 ## AI disclosure
 
 FFtrim was written with the help of Claude, Anthropic's AI model. That holds for
-most of the codebase and especially for the ffmpeg logic. This resulted from
-working with it rather than out of any prior expertise with ffmpeg on my part.
+most of the codebase and especially for the video encoding logic. That logic came
+out of working with it, not out of any prior expertise on my part.
 
 I am saying so for two reasons. The first is that this is not a prompt pasted
-into a generator and shipped as is. The behaviour described below is behaviour I
-asked for and ran against real files. Choices that looked obvious in earlier
-iterations got rewritten because they produced bad output and did not survive
-testing.
+into a generator and shipped as is. I've tested all settings in the app to the best of my ability on my own files, and introduced fixes where necessary.
+Choices that looked obvious in earlier iterations got rewritten because they
+produced bad output and did not survive testing.
 
 The second is the warning that comes with that. I studied computer science, so I
-know what to look for in code even in a library i don't have experience with.
-However, knowing what to look for is not the same as having seen all of it. I did
-not write every line, and I would not claim to be able to reproduce all of this from
-memory or to have validated every path through it. If any of it matters to you, read
-it, a public GPLv3 source tree is exactly what lets you.
-
-Keep your original videos. FFtrim refuses to write over its source file, but treat
-that as a decision you can go and verify in the code rather than a promise from me.
+know what to look for in code, even in a library I don't have experience with.
+However, knowing what to look for is not the same as having seen all of it, or even understanding all of it. I did not write every line, and I would not claim to be able to reproduce all of this from memory or to have validated every path through it. If any of it matters to you, read the code.
 
 ## Downloading and installing
 
 Go to the Releases page: https://github.com/phantom-builds-dev/fftrim/releases
 
-Under the latest release, download `fftrim-1.0.1-setup.exe` (the 
-`SHA256SUMS.txt` file next to it is for the verification step below, you don't need 
-it to install). Run the installer and step through it. It will ask where to install 
-and whether to add a desktop shortcut.
+Under the latest release, download `fftrim-1.1.0-setup.exe`. Run the installer
+and step through it. It will ask where to install and whether to add a desktop
+shortcut.
 
-FFtrim isn't code signed, so Windows will most likely show a "Windows protected your 
-PC" SmartScreen warning the first time you run the installer. That's expected for an 
-unsigned app, nothing is wrong. Click "More info", then "Run anyway" to continue.
-
-## Verifying a download
-
-`fftrim-1.0.1-setup.exe` on the Releases page has a SHA256 hash shown next to 
-it, computed by GitHub from the exact bytes you're about to download. Click the copy 
-icon to get the full value, then paste it somewhere to compare with the value in 
-`SHA256SUMS.txt` (also in the release) and they should match, which confirms the 
-download wasn't corrupted or altered.
-
-If you got the installer from somewhere other than the Releases page itself,
-you can check it locally instead. Open PowerShell, navigate to the folder you
-downloaded to, and run:
-
-```powershell
-Get-FileHash .\fftrim-1.0.1-setup.exe -Algorithm SHA256
-```
-
-Compare the result to the matching line in `SHA256SUMS.txt`, they
-should match (upper- or lowercase doesn't matter). If you have `sha256sum`
-available instead (Git Bash, WSL, ...), `sha256sum -c SHA256SUMS.txt` checks every
-file in the release at once.
+FFtrim isn't code-signed, so Windows will most likely show a "Windows protected your
+PC" SmartScreen warning the first time you run the installer. That's expected for an
+unsigned app, and nothing is wrong. Click "More info", then "Run anyway" to continue.
 
 ## Using the app
 
@@ -73,144 +47,94 @@ text field.
 | `,` / `.` | Step one frame back / forward    |
 | `I` / `O` | Set trim start / end to playhead |
 | `F`       | Hide / show the controls panel   |
+| `C`       | Start / finish cropping          |
 | `Enter`   | Export                           |
 
-FFtrim remembers the target, the custom figure, the encoder and the folder you
-last saved to, along with whether the controls panel was collapsed. It
-deliberately forgets anything belonging to one clip: trim points, the mute
-toggle, and the folder the source came from all start fresh.
+Clicking the crop button or pressing `C` toggles crop mode. In crop mode, you can
+drag the edges or corners to resize the box, or drag inside it to move the whole box.
+You can also fine-tune the last edge or corner you dragged with the arrow keys:
+2 pixels per step, or 10 pixels per step while holding `Shift`.
+Pressing `Enter` or `C` again while in crop mode finishes the crop.
+The preview shows the whole original video while in crop mode, and the cropped
+version after you exit crop mode.
 
-## Reporting problems
+After an export, the saved video appears in place of the **Export** button.
+From there, you can drag it straight into Discord or a folder.
+Not happy with the result? Change a setting and export again.
 
-Bugs and feature requests belong in
-[GitHub Issues](https://github.com/phantom-builds-dev/fftrim/issues), a public
-thread means the next person encountering the same issue can find it. Include the
-source file's container and codec if the problem is with a specific video, the
-'About' panel has the app version.
+A clip with audio gets a volume slider that goes from 0% to 300%, where 100% is the
+default. Double-click a slider to set it back to 100%. The preview plays the volume
+that is currently selected, so you can listen before exporting.
 
-If you have found a security issue, anything that gets the app to read or write
-outside the paths it was granted, mail <phantom-builds@protonmail.com> instead
-of opening an issue, so it can be fixed before it's public.
+Clips that record the microphone separately also get a **Microphone** row in the
+controls panel:
 
-## How an export is decided
+- **NVIDIA ShadowPlay**, only when "Separate both tracks" is turned on in the
+  audio settings. The microphone is then the second audio track of the video.
+  A video file does not show which software recorded it, so FFtrim treats
+  every video with exactly two audio tracks as a ShadowPlay clip. A
+  two-track video from other software, such as OBS, also gets a
+  **Microphone** row. If its second track is not only your microphone, turn
+  off **Include microphone**.
+- **AMD Adrenalin**, only when "Separate microphone track" is turned on in the
+  recording settings. The microphone is then an m4a file next to the video, with
+  the same name or the same name plus a suffix such as `_mic`. If the folder has
+  m4a files but none of them match, **Choose file** lets you pick the right one.
 
-The target size is a hard limit, and a target too small to be worth encoding is
-refused outright. Presets are 10, 50, 100 and 500 MB, plus a custom figure in MB
-and `None` for no size limit at all. Whatever target is chosen, 95% of it is
-actually spent, so the result should always be smaller than the target.
+**Include microphone** is on by default. The preview then plays the microphone
+along with the game audio, and the export mixes both into one track. The
+microphone and the game audio each have their own volume slider, so you can
+balance them. Turn **Include microphone** off to keep only the game audio.
 
-The encoder is a choice as well: H.264 by default, H.265 where a smaller file
-matters more than compatibility. Both encoders take a quality setting called CRF,
-lower means less compression and a bigger file, higher means more compression and a
-smaller file, but the CRF scales don't mean the same thing at the same number for
-H.264 and H.265. Each gets its own figure for "compress this much and you won't be
-able to tell". 18 for H.264, 22 for H.265. This means that H.265 can compress more
-with the same quality. H.265 output is tagged hvc1, which is what players that trust
-the tag look for. Audio is AAC either way, or dropped entirely with the mute toggle.
+If you hear your voice before or after the picture, set **Delay** in the
+**Microphone** row while the clip plays. A positive delay plays the microphone
+later, a negative one earlier, up to 2 seconds either way. The buttons move it by
+10 ms, or by 100 ms with `Shift`, and you can also type a value. The export uses
+the same delay.
 
-Before planning, the source is usually sampled: two two-second chunks are encoded
-at the quality CRF, and their size shows what a quality encode of this footage
-would really cost. Nothing is sampled when the target is so small that it
-obviously binds. The result is cached per 15-second region, so nudging a trim
-handle does not pay for it again.
+FFtrim remembers the target, the custom size, the encoder, the microphone volume
+and delay, the folder you last saved to, and whether the controls panel is
+hidden. Choices for one clip start again for each clip: the trim points, the
+crop, the mute toggle, the game audio volume, the microphone choice and the
+folder the source came from.
 
-From there the plan is one of two things:
+## Size and quality
 
-- **Quality cut.** If a quality encode already fits under the target, or no
-  target is set, every frame is re-encoded at a fixed CRF, audio included, since a
-  stream copy on either track can only start on a keyframe, and starting anywhere
-  else means the player stutters through a leftover fragment before resyncing.
-  That's what puts the 'in' point exactly where it was asked for. When a target is
-  set, `-maxrate` and `-bufsize` are added, because CRF alone has no size bound
-  whatever.
-- **Two-pass encode.** If the target binds, the budget is divided
-  between audio and video and spent over two passes. Audio takes the best rate
-  that fits in an eighth of the budget. If the remaining video bitrate is too low
-  for the source's resolution, the picture is downscaled to 1080, 720, 480 or 360.
+Choose a target size of 20, 50, 100 or 500 MB, or type your own size. The
+exported file never goes over the target, because FFtrim aims slightly below it.
+Choose **None** if the size does not matter.
+
+If the trimmed clip already fits under the target, FFtrim keeps the original
+quality. If it does not fit, FFtrim lowers the quality just enough to make it
+fit. When that is not enough, it also makes the picture smaller: 1080p, 720p,
+480p, then 360p. Clips recorded above 30 fps, such as 60 or 144 fps, keep their
+smooth motion down to 720p. After that, FFtrim lowers the frame rate to 30 fps
+before it makes the picture smaller again. It never goes below 30 fps.
+
+If the clip is too long for the target, FFtrim shows the smallest target that
+works. Choose a larger target or trim the clip shorter to export it.
+
+The estimate, to the left of the **Export** button, shows the expected size and
+resolution before you export. To calculate it, FFtrim encodes a few seconds of
+the clip, so it can take a moment to update after you change something.
+
+Cropping also helps the file size. The part you crop away, such as the taskbar
+or a black border, takes no space in the file, so the rest of the picture gets
+more quality. While you drag the crop box, the estimate is a quick guess. When
+you finish cropping, FFtrim measures it again.
+
+**H.264** is the default encoder and plays almost everywhere. **H.265** gives
+better quality at the same size, but some browsers, apps and older devices
+cannot play it. Choose it only if you know where the video will be watched.
+
+Muting the clip removes the audio, which leaves a little more room for the
+video. FFtrim always encodes the clip again, so it starts and ends exactly where
+you put the trim handles.
 
 ## File access
 
-The renderer is sandboxed and never reads from disk itself. Main keeps a set of
-paths the user has chosen, and both the probe and the `media://` protocol that
-feeds the preview refuse anything outside it.
-
-A file chosen through the open dialog is added to that set by main, which ran the
-dialog. A dropped file is different, the path arrives from the renderer, so it is
-checked before it is trusted. It must be an existing regular file with a container
-extension the app opens. Either way the grant is read-only. Write access is granted
-separately, only for the path returned by the save dialog, and the output may never
-be the source.
-
-## Conventions
-
-Explanations live in docstrings on the function, hook or component they describe.
-Anything broader than one symbol belongs here in the README instead.
-
-Prettier does formatting with `npm run format`.
-
-## Layout
-
-```
-src/
-  main/          Electron main process
-    ffmpeg/      ffmpeg/ffprobe binary resolution, probe, trim and compress jobs
-    ipc/         IPC channel handlers
-    media/       read and write grants, source validation, range requests
-  preload/       contextBridge API exposed to the renderer
-  renderer/src/  React UI
-    components/
-    hooks/
-    lib/         formatting, target sizes, error reporting
-    assets/
-  shared/        types and constants used by both processes (@shared alias)
-build/           packaging resources (icon.ico, icon.png)
-resources/       runtime assets bundled into the app (icon.png)
-```
-
-## Project setup
-
-### Install
-
-```bash
-$ npm install
-```
-
-### Development
-
-```bash
-$ npm run dev
-```
-
-### Checks
-
-```bash
-$ npm run typecheck
-$ npm run lint
-```
-
-### Build
-
-```bash
-# NSIS installer, into dist/
-$ npm run build:win
-
-# build, then write dist/SHA256SUMS.txt
-$ npm run release:win
-```
-
-## Bundled FFmpeg
-
-FFmpeg and FFprobe are shipped as executables and run as separate processes.
-They come from `ffmpeg-static` and `@ffprobe-installer/ffprobe`, and both builds
-are GPLv3, the same licence as FFtrim itself. Both are gyan.dev builds of the
-same `essentials` configuration. ffmpeg is 6.1.1, ffprobe a git snapshot from
-nine months earlier, so the corresponding source for each is a commit in the
-same repository. Versions, configure lines and those commits are recorded in
-`THIRD-PARTY-NOTICES.md`, which is installed with the app under
-`resources/licenses/` next to the licence text.
-
-Only the binary for the platform being built is ever installed: both packages
-resolve per target rather than carrying every platform at once.
+FFtrim only reads the videos you open and their microphone files, and only
+writes the file you save. It never changes or overwrites your original clip.
 
 ## Licence
 
@@ -223,7 +147,17 @@ version. It is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See `LICENSE` for the full text.
 
-The whole app is GPLv3 rather than the bundled binaries alone, so there is no
-question of where one licence stops and the other starts. Anyone given a release
-build is entitled to the source it was built from, which is at
-<https://github.com/phantom-builds-dev/fftrim>.
+All of FFtrim is GPLv3, not only the bundled FFmpeg and FFprobe. If you have a
+release build, you have the right to the source code it was built from. The
+source code is at <https://github.com/phantom-builds-dev/fftrim>.
+
+## Bundled FFmpeg
+
+FFmpeg and FFprobe are installed with FFtrim as separate programs. They come
+from the `ffmpeg-static` and `@ffprobe-installer/ffprobe` packages. Both are
+GPLv3, the same licence as FFtrim. Both are gyan.dev builds with the same
+`essentials` configuration. FFmpeg is version 6.1.1. FFprobe is a development
+snapshot from nine months earlier. The source code of each is a commit in the
+same repository. The versions, the build configurations and these commits are
+in `THIRD-PARTY-NOTICES.md`. This file is installed with the app in
+`resources/licenses/`, next to the licence text.

@@ -22,7 +22,7 @@ function write(): void {
     }
 }
 
-/** Call once the app is ready, a missing or corrupt file falls back to defaults. */
+/** Call this when the app is ready. A missing or damaged file gives the defaults. */
 export function loadSettings(): void {
     try {
         current = sanitizeSettings(JSON.parse(readFileSync(settingsPath(), 'utf8')))
@@ -36,8 +36,8 @@ export function getSettings(): Settings {
 }
 
 /**
- * Writes are debounced because the renderer patches on every keystroke in the
- * custom size field.
+ * The file is written after a short wait, because the window sends a change
+ * for each key press in the custom size field.
  */
 export function patchSettings(patch: Partial<Settings>): Settings {
     current = sanitizeSettings({ ...current, ...patch }, current)
@@ -46,7 +46,7 @@ export function patchSettings(patch: Partial<Settings>): Settings {
     return current
 }
 
-/** Flush a pending debounced write before the process goes away. */
+/** Writes a waiting change to the file before the app closes. */
 export function flushSettings(): void {
     if (!writeTimer) return
     clearTimeout(writeTimer)

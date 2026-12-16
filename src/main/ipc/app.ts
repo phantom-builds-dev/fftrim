@@ -4,13 +4,13 @@ import type { LicenseDoc } from '@shared/types'
 import { CH } from '@shared/channels'
 import { log, logFilePath } from '../log'
 
-/** enough for a message and a stack, and no more than the log should take. */
+/** the longest error text from the window that goes to the log. It holds a message and a stack trace. */
 const MAX_RENDERER_ERROR = 4000
 
 /**
- * electron-builder copies both documents into resources/licenses/ under names of
- * its own; an unpackaged run reads them from the repository root instead. The
- * renderer only ever names which one it wants, so nothing it sends reaches a path.
+ * electron-builder copies the two documents to resources/licenses/ with its own
+ * file names. A development run reads them from the repository root. The window
+ * sends only the name of the document, and never a path.
  */
 function licensePath(doc: LicenseDoc): string {
     if (doc === 'notices') {
@@ -25,11 +25,11 @@ function licensePath(doc: LicenseDoc): string {
 }
 
 /**
- * The version read is synchronous because it is shown from the first frame, the
- * settings read is synchronous for the same reason.
+ * The version is read synchronously, because the window shows it from the
+ * first frame.
  *
- * Renderer faults are written to the same file as everything else. Without this
- * the crash screen would point the user at a log that says nothing about it.
+ * Errors from the window go to the same log file as all other errors. The crash
+ * screen tells the user to open this log, so the log must contain the error.
  */
 export function registerAppIpc(): void {
     ipcMain.on(CH.appVersion, (e) => {

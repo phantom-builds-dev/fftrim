@@ -6,7 +6,7 @@ interface Props {
 }
 
 /**
- * The block below the timeline, can be fully collapsed on demand.
+ * The controls below the timeline. The user can hide them.
  */
 export default function ControlsPanel({ collapsed, children }: Props): JSX.Element | null {
     if (collapsed) return null

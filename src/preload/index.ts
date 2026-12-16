@@ -14,9 +14,14 @@ const api: Api = {
     acceptDrop: (input) => ipcRenderer.invoke(CH.mediaAcceptDrop, input),
     probe: (input) => ipcRenderer.invoke(CH.mediaProbe, input),
     plan: (args) => ipcRenderer.invoke(CH.mediaPlan, args),
+    findMicFile: (videoPath) => ipcRenderer.invoke(CH.mediaFindMic, videoPath),
+    chooseMicFile: (videoPath) => ipcRenderer.invoke(CH.dialogOpenMic, videoPath),
+    copyMicTrack: (videoPath) => ipcRenderer.invoke(CH.mediaMicTrack, videoPath),
     chooseSavePath: (input, mode) => ipcRenderer.invoke(CH.dialogSave, { input, mode }),
     runExport: (opts, info) => ipcRenderer.invoke(CH.exportRun, { opts, info }),
     cancelExport: () => ipcRenderer.invoke(CH.exportCancel),
+    dragExport: (filePath) => ipcRenderer.send(CH.exportDrag, filePath),
+    exportExists: (filePath) => ipcRenderer.invoke(CH.exportExists, filePath),
     showInFolder: (filePath) => ipcRenderer.invoke(CH.shellShowItem, filePath),
     onProgress: (cb) => {
         const listener = (_e: unknown, fraction: number): void => cb(fraction)

@@ -27,7 +27,7 @@ function toFinite(value: string | undefined, fallback: number): number {
     return Number.isFinite(n) ? n : fallback
 }
 
-/** ffprobe reports frame rates as a rational string, e.g. "30000/1001". */
+/** ffprobe gives a frame rate as a fraction in text, for example "30000/1001". */
 function parseRational(value: string | undefined): number {
     const [num, den] = (value ?? '').split('/')
     const n = parseFloat(num)
@@ -37,9 +37,9 @@ function parseRational(value: string | undefined): number {
 }
 
 /**
- * Rotation sits in the Display Matrix side data on modern files and in a
- * `rotate` tag on older ones. Normalised to 0/90/180/270; the sign says which
- * way round it is, which does not matter for swapping dimensions.
+ * Newer files store the rotation in the Display Matrix side data, and older
+ * files in a `rotate` tag. The result is from 0 to 359, so -90 becomes 270. The
+ * direction does not matter, because only the width and height change places.
  */
 function rotationOf(stream: ProbeStream): number {
     const side = stream.side_data_list?.find((s) => typeof s.rotation === 'number')?.rotation
@@ -48,21 +48,22 @@ function rotationOf(stream: ProbeStream): number {
 }
 
 /**
- * Reshapes ffprobe's output into the description of a file the rest of the app
- * works from.
+ * Changes the ffprobe output into the file description that the app uses.
  *
- * Dimensions are as displayed rather than as coded: ffmpeg auto-rotates on
- * decode and the `<video>` preview honours the same metadata, so a portrait clip
- * stored landscape has to be described as portrait. The frame rate prefers
- * `avg_frame_rate`, since on variable frame rate sources `r_frame_rate` can be a
- * huge timebase-derived number rather than a real rate.
+ * The width and height are as the video shows on screen, not as it is stored.
+ * ffmpeg turns a rotated video upright when it decodes it, and the preview does
+ * the same. So a portrait clip that is stored as landscape is described as
+ * portrait. The frame rate comes from `avg_frame_rate` first. On a variable
+ * frame rate source, `r_frame_rate` can be a very large number that is not a
+ * real frame rate.
  */
 export function toMediaInfo(data: ProbeOutput, input: string): MediaInfo {
     const streams = data.streams ?? []
-    // Cover art on an audio file is a video stream by ffprobe's reckoning, and
-    // the open dialog will hand over anything if the user asks for all files.
+    // ffprobe shows the cover art of an audio file as a video stream. The open
+    // dialog can also give any type of file when the user selects all files.
     const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic)
-    const audio = streams.find((s) => s.codec_type === 'audio')
+    const audioStreams = streams.filter((s) => s.codec_type === 'audio')
+    const audio = audioStreams[0]
     if (!video) throw new Error('No video stream found in this file.')
 
     const durationSec = toFinite(data.format?.duration, toFinite(video.duration, 0))
@@ -87,14 +88,15 @@ export function toMediaInfo(data: ProbeOutput, input: string): MediaInfo {
         videoCodec: video.codec_name ?? 'unknown',
         audioCodec: audio?.codec_name ?? null,
         hasAudio: Boolean(audio),
+        audioTracks: audioStreams.length,
         sizeBytes: parseInt(data.format?.size ?? '0', 10)
     }
 }
 
 /**
- * `-v error` rather than quiet: errors go to stderr and leave stdout clean JSON,
- * and a probe that fails silently leaves both the log and userMessage with
- * nothing to say about why the file was refused.
+ * Reads the description of a video file with ffprobe. It uses `-v error` and
+ * not `-v quiet`: errors go to stderr, and stdout contains only the JSON. With
+ * `-v quiet`, a failed probe gives no reason to the log or to userMessage.
  */
 export async function probe(input: string): Promise<MediaInfo> {
     // prettier-ignore
@@ -113,4 +115,21 @@ export async function probe(input: string): Promise<MediaInfo> {
         throw new Error('The details of this file could not be read.')
     }
     return toMediaInfo(data, input)
+}
+
+/** true when the file has at least one audio stream. */
+export async function hasAudioStream(input: string): Promise<boolean> {
+    try {
+        // prettier-ignore
+        const out = await run(ffprobePath, [
+            '-v', 'error',
+            '-select_streams', 'a',
+            '-show_entries', 'stream=index',
+            '-print_format', 'json',
+            input
+        ])
+        return ((JSON.parse(out) as ProbeOutput).streams ?? []).length > 0
+    } catch {
+        return false
+    }
 }

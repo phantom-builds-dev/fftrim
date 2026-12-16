@@ -89,6 +89,19 @@ describe('toMediaInfo', () => {
         const withAudio = toMediaInfo(output({}, [{ codec_type: 'audio', codec_name: 'aac' }]), 'a')
         expect(withAudio.hasAudio).toBe(true)
         expect(withAudio.audioCodec).toBe('aac')
+        expect(withAudio.audioTracks).toBe(1)
+    })
+
+    it('counts the audio tracks of a ShadowPlay clip with a separate microphone', () => {
+        const info = toMediaInfo(
+            output({}, [
+                { codec_type: 'audio', codec_name: 'aac' },
+                { codec_type: 'audio', codec_name: 'aac' }
+            ]),
+            'a'
+        )
+        expect(info.audioTracks).toBe(2)
+        expect(toMediaInfo(output(), 'a').audioTracks).toBe(0)
     })
 
     it('rejects a file with no video stream or no duration', () => {

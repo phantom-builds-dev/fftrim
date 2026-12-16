@@ -6,8 +6,8 @@ import { allowRead } from './access'
 let sourceDir: string | null = null
 
 /**
- * The single point where a source video becomes readable, so the read grant and
- * the remembered folder cannot drift apart between the two ways in.
+ * The only place where a source video gets read access. The open dialog and a
+ * drop both use it, so the read access and the remembered folder always agree.
  */
 export function acceptSource(filePath: string): void {
     allowRead(filePath)
@@ -15,9 +15,9 @@ export function acceptSource(filePath: string): void {
 }
 
 /**
- * The folder the last source came from, held for this run of the app only: it is
- * where the next open dialog starts, which helps within a sitting and misleads
- * across them, since the next video may live anywhere.
+ * The folder of the last source. The next open dialog starts there. It is not
+ * kept when the app closes, because the clips of a later session can be in a
+ * different folder.
  */
 export function lastSourceDir(): string | null {
     return sourceDir
@@ -37,9 +37,9 @@ function isFile(filePath: string): boolean {
 }
 
 /**
- * A drop hands main a path the renderer chose rather than one a dialog returned,
- * so it is checked before it is trusted: an existing regular file with a
- * container extension the app can open.
+ * A dropped path comes from the window, not from a dialog, so it is checked
+ * first. It must be an existing file with a file extension that the app can
+ * open.
  */
 export function acceptDroppedSource(filePath: string): boolean {
     if (!isVideoPath(filePath) || !isFile(filePath)) return false

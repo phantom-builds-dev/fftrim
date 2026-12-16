@@ -14,10 +14,10 @@ interface State {
 }
 
 /**
- * The last resort for a render that throws. React unmounts the whole tree on an
- * uncaught error, so without this the window goes blank and takes the reason
- * with it. The message is shown and also sent to the main log, which is what the
- * user is being asked to send on.
+ * Catches an error during rendering. After an uncaught error, React removes the
+ * whole page, so without this the window is blank and shows no reason. The
+ * message shows on screen and also goes to the log file, which the user is
+ * asked to send.
  */
 export default class ErrorBoundary extends Component<Props, State> {
     state: State = { message: null }

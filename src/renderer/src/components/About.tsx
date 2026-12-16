@@ -11,10 +11,9 @@ import logo from '../../../../resources/icon.png'
 const SOURCE_URL = 'https://github.com/phantom-builds-dev/fftrim'
 
 /**
- * The licence, the absence of warranty and where the source lives have to reach
- * whoever ends up running the app, not only whoever reads the repository. The
- * two documents open in the system viewer from the copies installed alongside
- * the app, so the panel itself stays short.
+ * Shows each user of the app the licence, the warranty notice and the link to
+ * the source code. The two documents open in the default viewer from the
+ * copies installed with the app, so the panel stays short.
  */
 export default function About(): JSX.Element {
     const [open, setOpen] = useState(false)
@@ -59,6 +58,11 @@ export default function About(): JSX.Element {
                             <span className="about-ver mono">{window.api.appVersion()}</span>
                         </div>
                     </div>
+
+                    <p className="about-text">
+                        Made for game clips from NVIDIA ShadowPlay and AMD Adrenalin. Microphone
+                        support is only for these two recorders.
+                    </p>
 
                     <p className="about-text">
                         Copyright © 2026 phantom-builds. Free software under the GNU General Public
